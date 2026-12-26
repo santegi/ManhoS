@@ -8,6 +8,7 @@ import {
   CloudRain,
   Sparkles,
   Upload,
+  Bookmark,
   X,
 } from 'lucide-react';
 import { SKINS } from './skins.js';
@@ -26,6 +27,15 @@ import { TrackCrate } from './components/TrackCrate.jsx';
 import { WeatherOverlay, WEATHER_OPTIONS } from './components/WeatherOverlay.jsx';
 import { BeatDancers } from './components/BeatDancers.jsx';
 import { TenBandEqModal } from './components/TenBandEqModal.jsx';
+import { OfflineIndicator } from './components/OfflineIndicator.jsx';
+import { PresetsModal } from './components/PresetsModal.jsx';
+import {
+  buildPresetSnapshot,
+  parseImportedPresets,
+  readPresets,
+  subscribePresetSync,
+  writePresets,
+} from './utils/presetStorage.js';
 
 const createInitialDeckState = () => ({
   track: null,
@@ -136,6 +146,8 @@ export default function App() {
   const [mixer, setMixer] = useState(createInitialMixerState);
   const [meters, setMeters] = useState({ A: 0, B: 0, master: 0 });
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [showPresetsModal, setShowPresetsModal] = useState(false);
+  const [presets, setPresets] = useState(() => readPresets());
   const [crateOpen, setCrateOpen] = useState(false);
   const [toast, setToast] = useState(null);
 
@@ -224,6 +236,10 @@ export default function App() {
     return () => {
       mounted = false;
     };
+  }, []);
+
+  useEffect(() => {
+    return subscribePresetSync((synced) => setPresets(synced));
   }, []);
 
   const showNotice = useCallback((message, tone = 'info') => {
@@ -690,6 +706,148 @@ export default function App() {
     setMasterEq([...gains]);
   }, []);
 
+  const handleSavePreset = useCallback(
+    (name, overwriteId = null) => {
+      const snapshot = buildPresetSnapshot({
+        id: overwriteId,
+        name,
+        skinId,
+        weather,
+        showDancers,
+        masterEq,
+        mixer,
+        deckA: deckARef.current,
+        deckB: deckBRef.current,
+      });
+      setPresets((prev) => {
+        const next = overwriteId
+          ? prev.map((item) => (item.id === overwriteId ? snapshot : item))
+          : [snapshot, ...prev];
+        writePresets(next);
+        return next;
+      });
+      showNotice(
+        overwriteId
+          ? `Updated preset "${snapshot.name}"`
+          : `Saved preset "${snapshot.name}"`
+      );
+    },
+    [masterEq, mixer, showDancers, showNotice, skinId, weather]
+  );
+
+  const handleApplyPreset = useCallback(
+    async (preset) => {
+      if (preset.skinId && SKINS[preset.skinId]) {
+        setSkinId(preset.skinId);
+      }
+      if (preset.weather) {
+        setWeather(preset.weather);
+      }
+      if (typeof preset.showDancers === 'boolean') {
+        setShowDancers(preset.showDancers);
+      }
+
+      const eqGains =
+        Array.isArray(preset.masterEq) && preset.masterEq.length === 10
+          ? preset.masterEq
+          : new Array(10).fill(0);
+      setMasterEq([...eqGains]);
+
+      if (preset.mixer) {
+        setMixer(preset.mixer);
+      }
+
+      try {
+        await audioEngine.ensureReady();
+        audioEngine.setMasterEqAll(eqGains);
+
+        if (preset.mixer) {
+          audioEngine.setCrossfader(preset.mixer.crossfader ?? 0, preset.mixer.crossCurve ?? 'smooth');
+          audioEngine.setMasterVolume(preset.mixer.master ?? 0.85);
+          audioEngine.setCueMix(preset.mixer.cueMix ?? 0.65);
+
+          ['A', 'B'].forEach((id) => {
+            const ch = audioEngine.getDeck(id);
+            const chState = preset.mixer[id];
+            if (!ch || !chState) return;
+            ch.setTrim(chState.trim ?? 1.0);
+            ch.setFader(chState.fader ?? 0.9);
+            ch.setFilter(chState.filter ?? 0);
+            ch.setPfl(Boolean(chState.pfl));
+            ['high', 'mid', 'low'].forEach((band) => {
+              ch.setEq(band, chState.kills?.[band] ? -42 : chState[band] ?? 0);
+            });
+          });
+        }
+
+        ['A', 'B'].forEach((id) => {
+          const deckCfg = preset.decks?.[id];
+          if (!deckCfg) return;
+          const ch = audioEngine.getDeck(id);
+          const targetRate = Math.max(0.5, Math.min(1.75, deckCfg.rate ?? 1.0));
+          if (ch) {
+            ch.setRate(targetRate);
+            ch.setSlipMode(Boolean(deckCfg.slipMode));
+            ch.setMotorBrake(Boolean(deckCfg.motorBrake));
+          }
+          setDeckState(id, (prev) => ({
+            ...prev,
+            rate: targetRate,
+            pitchRange: deckCfg.pitchRange ?? prev.pitchRange,
+            slipMode: Boolean(deckCfg.slipMode),
+            motorBrake: Boolean(deckCfg.motorBrake),
+            cuePointSec:
+              typeof deckCfg.cuePointSec === 'number' && prev.duration
+                ? Math.min(prev.duration, Math.max(0, deckCfg.cuePointSec))
+                : prev.cuePointSec,
+            hotCues: Array.isArray(deckCfg.hotCues) ? [...deckCfg.hotCues] : prev.hotCues,
+          }));
+        });
+      } catch {
+        // State is already applied in React even if Web Audio hasn't been unlocked by a gesture yet
+      }
+
+      setShowPresetsModal(false);
+      showNotice(`Loaded preset "${preset.name}"`);
+    },
+    [setDeckState, showNotice]
+  );
+
+  const handleDeletePreset = useCallback(
+    (id) => {
+      setPresets((prev) => {
+        const next = prev.filter((item) => item.id !== id);
+        writePresets(next);
+        return next;
+      });
+      showNotice('Deleted preset');
+    },
+    [showNotice]
+  );
+
+  const handleImportPresets = useCallback(
+    (jsonText) => {
+      try {
+        const imported = parseImportedPresets(jsonText);
+        if (!imported.length) {
+          showNotice('No valid presets found in that JSON file.', 'error');
+          return;
+        }
+        setPresets((prev) => {
+          const byId = new Map(prev.map((p) => [p.id, p]));
+          imported.forEach((p) => byId.set(p.id, p));
+          const next = Array.from(byId.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+          writePresets(next);
+          return next;
+        });
+        showNotice(`Imported ${imported.length} preset${imported.length === 1 ? '' : 's'}`);
+      } catch {
+        showNotice('Could not parse preset JSON file.', 'error');
+      }
+    },
+    [showNotice]
+  );
+
   const handleUploadFiles = useCallback(
     async (files, targetDeckId = null) => {
       const added = [];
@@ -803,6 +961,7 @@ export default function App() {
         setShowShortcuts(false);
         setCrateOpen(false);
         setShowEqModal(false);
+        setShowPresetsModal(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -1128,6 +1287,21 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => setShowPresetsModal(true)}
+              className="h-6 px-2 rounded text-[11px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              style={{
+                background: presets.length ? skin.deckA.accentSoft : skin.buttonBg,
+                border: `1px solid ${presets.length ? skin.deckA.accent : skin.buttonBorder}`,
+                color: presets.length ? skin.deckA.accentText : skin.buttonText,
+              }}
+              title="Save, load, export, and sync DJ setup presets"
+            >
+              <Bookmark className="w-3 h-3" />
+              <span>Presets{presets.length ? ` (${presets.length})` : ''}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShowDancers((v) => !v)}
               className="h-6 px-2 rounded text-[11px] font-medium flex items-center gap-1 cursor-pointer whitespace-nowrap"
               style={{
@@ -1241,6 +1415,22 @@ export default function App() {
           onClose={() => setShowEqModal(false)}
         />
       )}
+
+      {/* Session Presets Modal */}
+      {showPresetsModal && (
+        <PresetsModal
+          presets={presets}
+          skin={skin}
+          onSavePreset={handleSavePreset}
+          onApplyPreset={handleApplyPreset}
+          onDeletePreset={handleDeletePreset}
+          onImportPresets={handleImportPresets}
+          onClose={() => setShowPresetsModal(false)}
+        />
+      )}
+
+      {/* Offline Mode Indicator */}
+      <OfflineIndicator skin={skin} />
 
       {/* Subtle Toast Notice */}
       {toast && (

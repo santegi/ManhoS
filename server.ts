@@ -311,9 +311,22 @@ async function createServer() {
     }
   });
 
+  const setPwaHeaders = (res: express.Response, filePath: string) => {
+    if (filePath.endsWith('.webmanifest')) {
+      res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+    } else if (path.basename(filePath) === 'sw.js') {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache');
+    }
+  };
+
   const httpServer = http.createServer(app);
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
+    const publicDir = path.resolve(__dirname, 'public');
+    if (fs.existsSync(publicDir)) {
+      app.use(express.static(publicDir, { setHeaders: setPwaHeaders }));
+    }
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
@@ -325,7 +338,7 @@ async function createServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    app.use(express.static(distDir, { setHeaders: setPwaHeaders }));
     app.get('*', (_req, res) => {
       const indexHtml = path.join(distDir, 'index.html');
       if (fs.existsSync(indexHtml)) {

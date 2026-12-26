@@ -1,0 +1,37 @@
+{
+  "id": "/",
+  "name": "GlassKit Audio Player",
+  "short_name": "GlassKit",
+  "description": "Liquid-glass and Neumorphism audio player with 10 themes, weather effects, 10-band EQ, dual-deck CDJ mixer, beat-synced dancers, local IndexedDB library, and URL/M3U/RSS/CSV audio extraction.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b132b",
+  "theme_color": "#0b132b",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

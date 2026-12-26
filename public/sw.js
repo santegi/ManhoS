@@ -1,59 +1,108 @@
-const CACHE_NAME = "liquid-glass-audio-player-v3";
-const CACHE_PREFIX = "liquid-glass-audio-player-";
+const CACHE_NAME = 'glasskit-audio-player-v1';
+const CACHE_PREFIXES = ['glasskit-audio-player-', 'liquid-glass-audio-player-'];
 const CORE_ASSETS = [
-  "./",
-  "./index.html"
+  '/',
+  '/index.html',
+  '/manifest.webmanifest',
+  '/icon.svg',
+  '/pwa-192x192.png',
 ];
-const STATIC_DESTINATIONS = new Set(["script", "style", "image", "font", "manifest"]);
+const STATIC_DESTINATIONS = new Set([
+  'script',
+  'style',
+  'image',
+  'font',
+  'manifest',
+  'audioworklet',
+]);
 
-self.addEventListener("install", (event) => {
-  event.waitUntil((async () => {
-    const cache = await caches.open(CACHE_NAME);
-    await cache.addAll(CORE_ASSETS);
-    await self.skipWaiting();
-  })());
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    (async () => {
+      const cache = await caches.open(CACHE_NAME);
+      await Promise.allSettled(
+        CORE_ASSETS.map((url) =>
+          fetch(url, { cache: 'no-cache' })
+            .then((res) => (res.ok ? cache.put(url, res) : null))
+            .catch(() => null)
+        )
+      );
+      await self.skipWaiting();
+    })()
+  );
 });
 
-self.addEventListener("activate", (event) => {
-  event.waitUntil((async () => {
-    const keys = await caches.keys();
-    await Promise.all(
-      keys
-        .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
-        .map((key) => caches.delete(key))
-    );
-    await self.clients.claim();
-  })());
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    (async () => {
+      const keys = await caches.keys();
+      await Promise.all(
+        keys
+          .filter(
+            (key) =>
+              key !== CACHE_NAME && CACHE_PREFIXES.some((prefix) => key.startsWith(prefix))
+          )
+          .map((key) => caches.delete(key))
+      );
+      await self.clients.claim();
+    })()
+  );
 });
 
-self.addEventListener("fetch", (event) => {
+self.addEventListener('fetch', (event) => {
   const { request } = event;
-  if (request.method !== "GET" || new URL(request.url).origin !== self.location.origin) return;
+  if (request.method !== 'GET') return;
 
-  if (request.mode === "navigate") {
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+
+  // Never intercept API proxy/extract requests or Vite dev internals
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/@vite/') ||
+    url.pathname.startsWith('/@react-refresh') ||
+    url.pathname.startsWith('/node_modules/')
+  ) {
+    return;
+  }
+
+  if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).catch(async () => (await caches.match("./index.html")) || Response.error())
+      fetch(request)
+        .then((response) => {
+          if (response && response.status === 200) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy)).catch(() => {});
+          }
+          return response;
+        })
+        .catch(async () => (await caches.match('/index.html')) || Response.error())
     );
     return;
   }
 
   if (!STATIC_DESTINATIONS.has(request.destination)) return;
 
-  event.respondWith((async () => {
-    try {
-      const response = await fetch(request);
-      if (response.status === 200 && response.type === "basic") {
-        event.waitUntil(
-          caches.open(CACHE_NAME)
-            .then((cache) => cache.put(request, response.clone()))
-            .catch((error) => console.error("Failed to cache static asset:", error))
-        );
+  // Network-first with offline cache fallback
+  event.respondWith(
+    (async () => {
+      try {
+        const response = await fetch(request);
+        if (response.status === 200 && response.type === 'basic') {
+          const copy = response.clone();
+          event.waitUntil(
+            caches
+              .open(CACHE_NAME)
+              .then((cache) => cache.put(request, copy))
+              .catch(() => {})
+          );
+        }
+        return response;
+      } catch (err) {
+        const cached = await caches.match(request);
+        if (cached) return cached;
+        throw err;
       }
-      return response;
-    } catch (error) {
-      const cached = await caches.match(request);
-      if (cached) return cached;
-      throw error;
-    }
-  })());
+    })()
+  );
 });
