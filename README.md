@@ -18,3 +18,11 @@ View your app in AI Studio: https://ai.studio/apps/37be9cfc-5711-481b-841f-5aa47
 2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
 3. Run the app:
    `npm run dev`
+
+## Deploy to GitHub Pages
+
+Push to `main` or run the **Deploy to GitHub Pages** workflow from the Actions tab.
+The site is published at https://santegi.github.io/ManhoS/.
+
+GitHub Pages hosts the frontend only. URL playlist extraction and audio proxying
+require the Express server and are not available on the static Pages deployment.

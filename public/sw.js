@@ -1,11 +1,12 @@
 const CACHE_NAME = 'glasskit-audio-player-v1';
 const CACHE_PREFIXES = ['glasskit-audio-player-', 'liquid-glass-audio-player-'];
+const BASE_URL = self.registration.scope;
 const CORE_ASSETS = [
-  '/',
-  '/index.html',
-  '/manifest.webmanifest',
-  '/icon.svg',
-  '/pwa-192x192.png',
+  BASE_URL,
+  `${BASE_URL}index.html`,
+  `${BASE_URL}manifest.webmanifest`,
+  `${BASE_URL}icon.svg`,
+  `${BASE_URL}pwa-192x192.png`,
 ];
 const STATIC_DESTINATIONS = new Set([
   'script',
@@ -72,11 +73,14 @@ self.addEventListener('fetch', (event) => {
         .then((response) => {
           if (response && response.status === 200) {
             const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy)).catch(() => {});
+            caches
+              .open(CACHE_NAME)
+              .then((cache) => cache.put(`${BASE_URL}index.html`, copy))
+              .catch(() => {});
           }
           return response;
         })
-        .catch(async () => (await caches.match('/index.html')) || Response.error())
+        .catch(async () => (await caches.match(`${BASE_URL}index.html`)) || Response.error())
     );
     return;
   }
