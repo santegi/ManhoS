@@ -1,0 +1,13 @@
+diamond-liquid-cdj/
+├── index.html
+├── package.json
+├── vite.config.js
+└── src/
+    ├── main.jsx
+    ├── App.jsx
+    ├── components/
+    │   ├── Deck.jsx
+    │   ├── Mixer.jsx
+    │   └── SkinSwitcher.jsx
+    └── styles/
+        └── cdj.css

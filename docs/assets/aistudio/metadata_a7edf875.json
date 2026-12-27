@@ -1,0 +1,6 @@
+{
+  "name": "GlassKit Audio Player",
+  "description": "Liquid-glass and Neumorphism audio player with 10 themes, weather effects, 10-band EQ, dual-deck CDJ mixer, beat-synced dancers, local IndexedDB library, and URL/M3U/RSS/CSV audio extraction.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
